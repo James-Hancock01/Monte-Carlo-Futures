@@ -7,8 +7,8 @@ import matplotlib.pyplot as plt
 # define the stocks we are interested in
 tickers = ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA"]
 
-# collect historical data for the past 3 years
-data = yf.download(tickers, period="3y", progress=False, auto_adjust=False)
+# collect historical data for the past 5 years
+data = yf.download(tickers, period="5y", progress=False, auto_adjust=False)
 
 
 
@@ -25,14 +25,17 @@ else:
     else:
         raise ValueError("DataFrame does not contain expected columns.")
 
+# now restrict the historical data for simulation to [-5 years, -1 years]
+sim_start_date = df.index[-1] - pd.DateOffset(years=1)
+df_sim = df.loc[:sim_start_date]
 
-logr = np.log(df).diff().dropna(how="any")      # log returns
-S0 = df.iloc[-1].values.astype(np.float32)        # latest stock prices
+logr = np.log(df_sim).diff().dropna(how="any")      # log returns
+S0 = df_sim.iloc[-1].values.astype(np.float32)        # latest stock prices
 
 # now choose how far into the future we want to simulate
 # here we choose 1 year (252 trading days)
 # simulate 1000 times, with initial seed 42 for reproducibility
-T, steps, paths, seed = 1.0, 252, 5000, 123
+T, steps, paths, seed = 1.0, 252, 1000, 42
 dt = T / steps
 
 
@@ -74,12 +77,19 @@ ST = portfolio[-1]
 p5, p50, p95 = np.percentile(ST, [5, 50, 95])   # 5th (rough bad case), 50th (median), 95th (strong upside case) percentiles
 print(f"Start={np.sum(S0*w):.2f}, 5%={p5:.2f}, median={p50:.2f}, 95%={p95:.2f}")
 
+# now lets gather the actual portfolio values over time
+actual_prices = df.loc[df.index > sim_start_date].values.astype(np.float32) # shape (days, stocks)
+actual_portfolio = np.sum(actual_prices * w, axis=1)    # shape (days,)
 
+print(actual_portfolio.shape, portfolio.shape)
 # now visualise the results
 plt.figure(figsize=(10, 6))
-for i in rng.choice(paths, size=min(200, paths), replace=False):
-    plt.plot(portfolio[:, i], color="tab:blue", alpha=0.4, lw=0.5)
-plt.axhline(np.sum(S0 * w), color="black", lw=2, label="Start Price", ls="--")
+for ind, i in enumerate(rng.choice(paths, size=min(200, paths), replace=False)):
+    lbl = "Simulated valuations" if ind == 0 else None
+    plt.plot(portfolio[:, i], color="tab:blue", alpha=0.4, lw=0.5, label=lbl)
+plt.plot(actual_portfolio, color="red", lw=2, label="Actual valuation")
+plt.axhline(np.sum(S0 * w), color="black", lw=2, label="Initial valuation", ls="--")
+plt.legend(loc="upper left")
 plt.title("Simulated Portfolio valuation Over 1 Year")
 plt.xlabel("Days"); plt.ylabel("Portfolio Value ($)")
 plt.tight_layout(); plt.show()
